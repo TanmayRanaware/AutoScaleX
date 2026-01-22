@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: autoscaler
+  namespace: autoscalex
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: autoscaler
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "watch", "patch", "update"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: autoscaler
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: autoscaler
+subjects:
+- kind: ServiceAccount
+  name: autoscaler
+  namespace: autoscalex
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: autoscaler
+  namespace: autoscalex
+  labels:
+    app: autoscaler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: autoscaler
+  template:
+    metadata:
+      labels:
+        app: autoscaler
+    spec:
+      serviceAccountName: autoscaler
+      containers:
+      - name: autoscaler
+        image: golang:1.21-alpine
+        command: ["/bin/sh", "-c"]
+        args:
+          - |
+            apk add --no-cache git && \
+            cd /app && \
+            go mod download && \
+            go build -o autoscaler . && \
+            ./autoscaler \
+              --metrics-url=http://metrics-collector:8080/metrics \
+              --namespace=autoscalex \
+              --deployment=mock-service \
+              --min-replicas=2 \
+              --max-replicas=20 \
+              --p99-threshold=500 \
+              --cpu-threshold=80 \
+              --check-interval=5s
+        volumeMounts:
+        - name: autoscaler-code
+          mountPath: /app
+        env:
+        - name: KUBECONFIG
+          value: ""
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+      volumes:
+      - name: autoscaler-code
+        configMap:
+          name: autoscaler-code
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: autoscaler-code
+  namespace: autoscalex
+data:
+  # Placeholder - in production, mount actual Go source files
+  main.go: |
+    package main
+    // Source files would be mounted here

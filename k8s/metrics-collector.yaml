@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metrics-collector
+  namespace: autoscalex
+  labels:
+    app: metrics-collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: metrics-collector
+  template:
+    metadata:
+      labels:
+        app: metrics-collector
+    spec:
+      containers:
+      - name: metrics-collector
+        image: python:3.9-slim
+        command: ["/bin/sh", "-c"]
+        args:
+          - |
+            pip install flask psutil requests && \
+            python /app/collector.py
+        volumeMounts:
+        - name: collector-script
+          mountPath: /app
+        - name: cgroup
+          mountPath: /sys/fs/cgroup
+          readOnly: true
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: PORT
+          value: "8080"
+        - name: HOST
+          value: "0.0.0.0"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+      volumes:
+      - name: collector-script
+        configMap:
+          name: metrics-collector-script
+      - name: cgroup
+        hostPath:
+          path: /sys/fs/cgroup
+          type: Directory
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: metrics-collector-script
+  namespace: autoscalex
+data:
+  collector.py: |
+    # Metrics collector script will be mounted from the actual file
+    # This is a placeholder - in production, use the actual collector.py
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metrics-collector
+  namespace: autoscalex
+spec:
+  selector:
+    app: metrics-collector
+  ports:
+  - port: 8080
+    targetPort: 8080
+    protocol: TCP
+  type: ClusterIP

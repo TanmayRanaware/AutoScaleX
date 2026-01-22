@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-service
+  namespace: autoscalex
+  labels:
+    app: mock-service
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: mock-service
+  template:
+    metadata:
+      labels:
+        app: mock-service
+    spec:
+      containers:
+      - name: mock-service
+        image: python:3.9-slim
+        command: ["/bin/sh", "-c"]
+        args:
+          - |
+            pip install flask && \
+            python -c "
+            from flask import Flask, jsonify
+            import time, random, os
+            app = Flask(__name__)
+            def work(d): 
+                s = time.time()
+                while time.time() < s + d/1000: sum(range(1000))
+            @app.route('/')
+            def root(): return jsonify({'status': 'ok'})
+            @app.route('/health')
+            def health(): return jsonify({'status': 'healthy'}), 200
+            @app.route('/work')
+            def work_endpoint():
+                l = random.uniform(10, 200)
+                if random.random() < 0.1: l = random.uniform(500, 1000)
+                work(l)
+                return jsonify({'status': 'ok', 'latency_ms': round(l, 2)})
+            app.run(host='0.0.0.0', port=8000)
+            "
+        ports:
+        - containerPort: 8000
+          name: http
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-service
+  namespace: autoscalex
+spec:
+  selector:
+    app: mock-service
+  ports:
+  - port: 80
+    targetPort: 8000
+    protocol: TCP
+  type: ClusterIP
